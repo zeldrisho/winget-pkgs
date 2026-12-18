@@ -12,9 +12,6 @@ concurrency:
   group: update-winget-packages
   cancel-in-progress: false
 
-env:
-  KOMAC_VERSION: 2.17.2
-
 jobs:
   generate-matrix:
     runs-on: ubuntu-latest
@@ -69,8 +66,10 @@ jobs:
 
       - name: Install Komac
         if: matrix.batch.kind == 'cleanup' || steps.updates.outputs.updates != '[]'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsSL "https://github.com/russellbanks/Komac/releases/download/v${KOMAC_VERSION}/komac-${KOMAC_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
+          gh release download --repo russellbanks/Komac --pattern '*x86_64-unknown-linux-gnu.tar.gz' --output - \
             | sudo tar -xz -C /usr/local/bin komac
 
       - name: Submit updates

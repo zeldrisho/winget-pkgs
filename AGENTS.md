@@ -21,7 +21,7 @@ Local `yq` must be mikefarah v4 (apt's is incompatible). Local Komac needs the t
 
 ## Coding Style & Naming Conventions
 
-Bash scripts use `set -euo pipefail`. Pin every action to a commit hash with a version comment, and do not use Homebrew in CI. Komac is the upstream release binary, pinned by `KOMAC_VERSION`. Keep updater logic in the scripts, not inline in workflows, and preserve identifier grouping, three-package batches, and concurrent checks.
+Bash scripts use `set -euo pipefail`. Pin every action to a commit hash with a version comment, and do not use Homebrew in CI. Komac is the latest upstream release binary, downloaded with `gh release download`. Keep updater logic in the scripts, not inline in workflows, and preserve identifier grouping, three-package batches, and concurrent checks.
 
 ## Autoupdate Configs
 
