@@ -1,56 +1,41 @@
-# Agent Instructions
+# Repository Guidelines
 
-## Toolchain
+This is a shallow, sparse fork of `microsoft/winget-pkgs`. Never expand it to a full clone, never scan `manifests/` recursively, and bound any history query by path and count.
 
-- Shallow, sparse fork of `microsoft/winget-pkgs`; never expand it to a full clone.
-- CI: `actions/checkout` only; `yq` comes preinstalled on the runner. Komac is the upstream release binary (version pinned in `KOMAC_VERSION`); `msitools` via APT only for MSI checks.
-- Local `yq` must be mikefarah v4; apt's `yq` is incompatible.
-- Local Komac needs `--token "$(gh auth token)"`; headless Linux has no Secret Service.
-- `secrets.KOMAC_TOKEN` is a classic token with `public_repo` scope.
+## Project Structure
 
-## Commands
+- `manifests/<letter>/<Publisher>/<App>/`: upstream manifests. Each tracked package also has a fork-only `autoupdate.yaml` that `syncManifests.yml` never restores.
+- `.github/scripts/`: all updater logic (`resolve-package-updates.sh`, `submit-package-updates.sh`, `generate-update-matrix.sh`, `autoupdate-checks.yq`).
+- `.github/workflows/`: `syncManifests.yml` (daily upstream sync) and `updatePackages.yml` (version checks, Komac submission, branch cleanup).
+- `doc/Authoring.md`, `schemas/JSON/`, `CONTRIBUTING.md`: upstream references.
 
-| Task                 | Command                                                                                                                                                                                         |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Build update matrix  | `yq -o=json -I=0 --from-file .github/scripts/autoupdate-checks.yq $(git ls-files ':(glob)manifests/**/autoupdate.yaml') \| GITHUB_OUTPUT=/dev/stdout .github/scripts/generate-update-matrix.sh` |
-| Resolve one package  | `PACKAGES_JSON='[<check + identifier>]' GH_TOKEN="$(gh auth token)" GITHUB_OUTPUT=/dev/stdout .github/scripts/resolve-package-updates.sh`                                                         |
-| Dry-run a submission | `komac update <Identifier> --version <v> --urls <url>... --dry-run --token "$(gh auth token)"`                                                                                                  |
+## Build, Test, and Development Commands
 
-## Rules
+There is no build. Use targeted local checks, and prefer CI over worktrees or full validation.
 
-- Do not create version manifests unless asked; Komac CI submits them.
-- Never recursively scan `manifests/` or list full history; bound history queries by path and count.
-- Prefer targeted checks and CI over worktrees, merges, or full validation; ask before costly reproduction.
-- Keep updater logic in `.github/scripts/`; preserve identifier grouping, three-package batches, and concurrent checks.
-- A failed check is skipped, not fatal: `resolve-package-updates.sh` sets `failed=1`, the rest of the batch still submits, and the workflow only warns.
-- Pin every action to a commit hash with a version comment; no Homebrew in CI.
-- `autoupdate.yaml` is fork-only, at `manifests/<lowercase-first-letter>/<Identifier with dots as slashes>/autoupdate.yaml`; `syncManifests.yml` never restores it.
-- Inspect with `git ls-tree`; non-cone sparse-checkout only the latest stable `*.installer.yaml` and `autoupdate.yaml`.
-- The latest stable installer manifest is the source of truth for version format, URLs, architectures, types, and installer count.
-- Treat user-supplied examples only as checkver references.
-- Verify the check URL, regex, resolved version, and every generated installer URL locally.
-- Regexes run through `grep -oP`: first match wins; print only the value with `\K` or lookahead.
-- Headers and the final URL are searched first; the body is fetched only if nothing matches or `urlTemplateValues` is set.
-- Keep publisher-replaced installer URLs unchanged; never put hashes in the config.
-- Fix generated Komac PRs with a follow-up commit; never force-push (the CI amend step is the only exception).
+- Build the matrix: `yq -o=json -I=0 --from-file .github/scripts/autoupdate-checks.yq $(git ls-files ':(glob)manifests/**/autoupdate.yaml') | GITHUB_OUTPUT=/dev/stdout .github/scripts/generate-update-matrix.sh`
+- Resolve one package: `PACKAGES_JSON='[<check + identifier>]' GH_TOKEN="$(gh auth token)" GITHUB_OUTPUT=/dev/stdout .github/scripts/resolve-package-updates.sh`
+- Dry-run a submission: `komac update <Identifier> --version <v> --urls <url>... --dry-run --token "$(gh auth token)"`
 
-| Key                                        | Use                                                                                                   |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| `checkUrl`, `versionRegex`                 | Where to look and how to match                                                                        |
-| `urlTemplates`                             | One URL as a string, several as a list; `{VERSION}` is the submitted version, `{MATCH}` the raw match |
-| `versionTemplate`, `versionTemplateValues` | WinGet version differs from the match; placeholder to regex, run on the match                         |
-| `urlTemplateValues`                        | Placeholder to regex, run on the source, for extra URL parts                                          |
-| `guards`                                   | `name`, `sourceRegex`, `matchRegex` must agree after case and punctuation are dropped                 |
-| `versionSource: msi`                       | Version from MSI `ProductVersion`; regex runs on `msiinfo export <file> Property`                     |
-| `rootInstallerProperties`                  | First-installer properties promoted to manifest root after submission                                 |
-| `installerType`                            | Replaces Komac's `InstallerType` guess (`portable` for unrecognized exes) after submission            |
-| `checks:`                                  | Independent version streams; see `manifests/u/UniKey/UniKey/autoupdate.yaml`                          |
+Local `yq` must be mikefarah v4 (apt's is incompatible). Local Komac needs the token flag because headless Linux has no Secret Service.
 
-## References
+## Coding Style & Naming Conventions
 
-| Need               | File                                    |
-| ------------------ | --------------------------------------- |
-| Manifest authoring | `doc/Authoring.md`                      |
-| Manifest schemas   | `schemas/JSON/`                         |
-| Contributing       | `CONTRIBUTING.md`                       |
-| Komac CLI          | `https://github.com/russellbanks/Komac` |
+Bash scripts use `set -euo pipefail`. Pin every action to a commit hash with a version comment, and do not use Homebrew in CI. Komac is the upstream release binary, pinned by `KOMAC_VERSION`. Keep updater logic in the scripts, not inline in workflows, and preserve identifier grouping, three-package batches, and concurrent checks.
+
+## Autoupdate Configs
+
+Path: `manifests/<lowercase-first-letter>/<Identifier with dots as slashes>/autoupdate.yaml`. See `manifests/u/UniKey/UniKey/autoupdate.yaml` for the `checks:` form.
+
+- The latest stable `*.installer.yaml` is the source of truth for version format, URLs, architectures, types, and installer count.
+- Regexes run through `grep -oP`: first match wins, so print only the value with `\K` or lookahead. Headers and the final URL are searched before the body.
+- Keep publisher-replaced URLs unchanged and never put hashes in the config.
+- Verify the check URL, regex, resolved version, and every generated URL locally.
+
+## Testing Guidelines
+
+Verify by running the resolve script on the changed package, then dry-run Komac. A failed check is skipped, not fatal: the script sets `failed=1`, the rest of the batch still submits, and the workflow only warns. Do not create version manifests by hand, because Komac CI submits them.
+
+## Commit & Pull Request Guidelines
+
+Use conventional commits such as `ci: ...` or `chore(sync): ...`. Fix generated Komac PRs with a follow-up commit and never force-push, except the CI amend step. In PR descriptions, say which package or workflow changed and how you verified it. `secrets.KOMAC_TOKEN` is a classic token with `public_repo` scope.
