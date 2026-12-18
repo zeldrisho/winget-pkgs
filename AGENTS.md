@@ -3,7 +3,7 @@
 ## Toolchain
 
 - Shallow, sparse fork of `microsoft/winget-pkgs`; never expand it to a full clone.
-- CI: `actions/checkout`, `mikefarah/yq` (Docker, not on PATH), `UnownPlain/install-komac`; `msitools` via APT only for MSI checks.
+- CI: `actions/checkout` only; `yq` comes preinstalled on the runner. Komac is the upstream release binary (version pinned in `KOMAC_VERSION`); `msitools` via APT only for MSI checks.
 - Local `yq` must be mikefarah v4; apt's `yq` is incompatible.
 - Local Komac needs `--token "$(gh auth token)"`; headless Linux has no Secret Service.
 - `secrets.KOMAC_TOKEN` is a classic token with `public_repo` scope.
@@ -12,8 +12,6 @@
 
 | Task                 | Command                                                                                                                                                                                         |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Lint workflows       | `actionlint .github/workflows/syncManifests.yml .github/workflows/updatePackages.yml`                                                                                                           |
-| Lint scripts         | `shellcheck .github/scripts/*.sh`                                                                                                                                                               |
 | Build update matrix  | `yq -o=json -I=0 --from-file .github/scripts/autoupdate-checks.yq $(git ls-files ':(glob)manifests/**/autoupdate.yaml') \| GITHUB_OUTPUT=/dev/stdout .github/scripts/generate-update-matrix.sh` |
 | Resolve one package  | `PACKAGES_JSON='[<check + identifier>]' GH_TOKEN="$(gh auth token)" GITHUB_OUTPUT=/dev/stdout .github/scripts/resolve-package-updates.sh`                                                         |
 | Dry-run a submission | `komac update <Identifier> --version <v> --urls <url>... --dry-run --token "$(gh auth token)"`                                                                                                  |

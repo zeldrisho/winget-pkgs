@@ -12,6 +12,9 @@ concurrency:
   group: update-winget-packages
   cancel-in-progress: false
 
+env:
+  KOMAC_VERSION: 2.17.2
+
 jobs:
   generate-matrix:
     runs-on: ubuntu-latest
@@ -26,28 +29,26 @@ jobs:
             .github/scripts/
             manifests/**/autoupdate.yaml
 
-      - name: Read autoupdate configs
-        id: configs
-        uses: mikefarah/yq@504fc38780cc46be8444ea1b72fb55919fc0bfb0 # v4.54.1
-        with:
-          cmd: yq -o=json -I=0 --from-file .github/scripts/autoupdate-checks.yq $(find manifests -name autoupdate.yaml | sort)
-
+      # yq (mikefarah v4) is preinstalled on the runner image.
       - id: set
-        env:
-          CHECKS_JSON: ${{ steps.configs.outputs.result }}
-        run: printf '%s\n' "$CHECKS_JSON" | .github/scripts/generate-update-matrix.sh
+        run: |
+          set -o pipefail
+          mapfile -t configs < <(find manifests -name autoupdate.yaml | sort)
+          yq -o=json -I=0 --from-file .github/scripts/autoupdate-checks.yq "${configs[@]}" \
+            | .github/scripts/generate-update-matrix.sh
 
-  update:
-    name: Update (${{ matrix.batch.name }})
+  run:
+    name: ${{ matrix.batch.kind == 'cleanup' && 'Cleanup merged branches' || format('Update ({0})', matrix.batch.name) }}
     needs: generate-matrix
-    if: needs.generate-matrix.outputs.matrix != '[]'
     strategy:
       fail-fast: false
       matrix:
         batch: ${{ fromJson(needs.generate-matrix.outputs.matrix) }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checkout scripts
+        if: matrix.batch.kind == 'update'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: .github/scripts
@@ -60,17 +61,20 @@ jobs:
 
       - name: Resolve latest versions and URLs
         id: updates
+        if: matrix.batch.kind == 'update'
         env:
           PACKAGES_JSON: ${{ toJson(matrix.batch.packages) }}
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/resolve-package-updates.sh
 
       - name: Install Komac
-        if: steps.updates.outputs.updates != '[]'
-        uses: UnownPlain/install-komac@79a89eaaac36f74ca8b84ff8107849decde97f3c # 1.4
+        if: matrix.batch.kind == 'cleanup' || steps.updates.outputs.updates != '[]'
+        run: |
+          curl -fsSL "https://github.com/russellbanks/Komac/releases/download/v${KOMAC_VERSION}/komac-${KOMAC_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin komac
 
       - name: Submit updates
-        if: steps.updates.outputs.updates != '[]'
+        if: matrix.batch.kind == 'update' && steps.updates.outputs.updates != '[]'
         env:
           FORK_OWNER: ${{ github.repository_owner }}
           GH_TOKEN: ${{ secrets.KOMAC_TOKEN }}
@@ -84,16 +88,8 @@ jobs:
         if: ${{ !cancelled() && steps.updates.outputs.failed == '1' }}
         run: echo '::warning::One or more update checks failed; see the "Resolve latest versions and URLs" step.'
 
-  cleanup:
-    name: Cleanup merged branches
-    needs: update
-    if: always() && !cancelled() && needs.update.result != 'skipped'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Install Komac
-        uses: UnownPlain/install-komac@79a89eaaac36f74ca8b84ff8107849decde97f3c # 1.4
-
       - name: Cleanup merged branches
+        if: matrix.batch.kind == 'cleanup'
         env:
           KOMAC_TOKEN: ${{ secrets.KOMAC_TOKEN }}
         run: komac cleanup --only-merged --token "$KOMAC_TOKEN"
